@@ -1,0 +1,381 @@
+import React, { useRef, useState } from 'react';
+import {
+  ExternalLink,
+  EyeOff,
+  Flame,
+  Lock,
+  Move,
+  RotateCcw,
+  Sliders,
+  Unlock,
+} from 'lucide-react';
+import type {
+  AccentPresetId,
+  AppearanceConfig,
+  CoolingConfig,
+  TelemetryHistory,
+  TelemetrySnapshot,
+  WallpaperPresetId,
+  WidgetId,
+  WidgetPlacement,
+} from '../types/telemetry';
+import { DEFAULT_WIDGETS } from '../services/storage';
+import { invokeSpawnHudWidget, isTauriRuntime, simulator } from '../services/telemetryBridge';
+import { HudWidgetBody } from './HudWidgets';
+
+interface DesktopHudCanvasProps {
+  widgets: WidgetPlacement[];
+  appearance: AppearanceConfig;
+  telemetry: TelemetrySnapshot;
+  history: TelemetryHistory;
+  cooling: CoolingConfig;
+  onWidgetsChange: (next: WidgetPlacement[]) => void;
+  onAppearanceChange: (next: AppearanceConfig) => void;
+  onCoolingChange: (next: CoolingConfig) => void;
+}
+
+const ACCENTS: { id: AccentPresetId; color: string; label: string }[] = [
+  { id: 'glacier', color: '#67e8f9', label: 'Glacier' },
+  { id: 'titanium', color: '#e2e8f0', label: 'Titanium' },
+  { id: 'amber', color: '#fbbf24', label: 'Amber' },
+  { id: 'sage', color: '#6ee7b7', label: 'Sage' },
+];
+
+const WALLPAPERS: { id: WallpaperPresetId; label: string }[] = [
+  { id: 'alpine', label: 'Alpine Mist' },
+  { id: 'obsidian', label: 'Obsidian' },
+  { id: 'slate', label: 'Nordic Slate' },
+];
+
+export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
+  widgets,
+  appearance,
+  telemetry,
+  history,
+  cooling,
+  onWidgetsChange,
+  onAppearanceChange,
+  onCoolingChange,
+}) => {
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [showStudioDrawer, setShowStudioDrawer] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [draggingId, setDraggingId] = useState<WidgetId | null>(null);
+  const dragMeta = useRef<{ id: WidgetId; offsetX: number; offsetY: number } | null>(null);
+
+  const flashToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 2600);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLElement>, widget: WidgetPlacement) => {
+    if (appearance.locked) return;
+    if ((e.target as HTMLElement).closest('button, input')) return;
+    const canvasRect = canvasRef.current?.getBoundingClientRect();
+    if (!canvasRect) return;
+
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setDraggingId(widget.id);
+    dragMeta.current = {
+      id: widget.id,
+      offsetX: e.clientX - canvasRect.left - widget.x,
+      offsetY: e.clientY - canvasRect.top - widget.y,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragMeta.current || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    let nx = e.clientX - rect.left - dragMeta.current.offsetX;
+    let ny = e.clientY - rect.top - dragMeta.current.offsetY;
+
+    if (appearance.snapToGrid) {
+      nx = Math.round(nx / 16) * 16;
+      ny = Math.round(ny / 16) * 16;
+    }
+
+    nx = Math.max(12, Math.min(rect.width - 180, nx));
+    ny = Math.max(12, Math.min(rect.height - 96, ny));
+
+    const activeId = dragMeta.current.id;
+    onWidgetsChange(
+      widgets.map((w) => (w.id === activeId ? { ...w, x: nx, y: ny } : w))
+    );
+  };
+
+  const handlePointerUp = () => {
+    setDraggingId(null);
+    dragMeta.current = null;
+  };
+
+  const handlePopOut = async (widget: WidgetPlacement) => {
+    if (isTauriRuntime()) {
+      const ok = await invokeSpawnHudWidget(widget.id, widget.width + 16, 220, false);
+      if (ok) {
+        flashToast(`Detached "${widget.title}" as native transparent desktop overlay`);
+      }
+    } else {
+      flashToast('Run with `npm run tauri:dev` to detach widgets as transparent OS windows');
+    }
+  };
+
+  const toggleWidget = (id: WidgetId) => {
+    onWidgetsChange(widgets.map((w) => (w.id === id ? { ...w, visible: !w.visible } : w)));
+  };
+
+  const resetLayout = () => {
+    onWidgetsChange(DEFAULT_WIDGETS.map((w) => ({ ...w })));
+    flashToast('Widget layout reset to default formation');
+  };
+
+  return (
+    <div
+      ref={canvasRef}
+      className="hud-canvas"
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+    >
+      {/* Floating Rainmeter HUD Widgets */}
+      {widgets
+        .filter((w) => w.visible)
+        .map((widget) => {
+          const isDragging = draggingId === widget.id;
+          return (
+            <section
+              key={widget.id}
+              className={`glass-panel hud-widget ${!appearance.locked ? 'draggable' : ''} ${isDragging ? 'dragging' : ''}`}
+              style={{
+                left: widget.x,
+                top: widget.y,
+                width: widget.width,
+                transform: `scale(${appearance.widgetScale})`,
+                zIndex: isDragging ? 35 : 15,
+              }}
+              onPointerDown={(e) => handlePointerDown(e, widget)}
+              aria-label={widget.title}
+            >
+              <div className="widget-header">
+                <span className="widget-kicker">{widget.title}</span>
+                <div className="widget-actions">
+                  <button
+                    type="button"
+                    className="widget-icon-btn"
+                    title="Detach to native transparent OS desktop window"
+                    onClick={() => handlePopOut(widget)}
+                  >
+                    <ExternalLink size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className="widget-icon-btn"
+                    title="Hide widget"
+                    onClick={() => toggleWidget(widget.id)}
+                  >
+                    <EyeOff size={12} />
+                  </button>
+                </div>
+              </div>
+
+              <HudWidgetBody
+                id={widget.id}
+                telemetry={telemetry}
+                history={history}
+                cooling={cooling}
+                onCoolingChange={onCoolingChange}
+              />
+            </section>
+          );
+        })}
+
+      {/* Quick Rainmeter Studio Popover Drawer */}
+      {showStudioDrawer && (
+        <aside className="glass-panel hud-quick-drawer" aria-label="Rainmeter Skin Customizer">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="widget-kicker">HUD Studio</span>
+            <button
+              type="button"
+              className="widget-icon-btn"
+              title="Reset layout"
+              onClick={resetLayout}
+            >
+              <RotateCcw size={12} />
+            </button>
+          </div>
+
+          {/* Accent Swatches */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <span className="kv-label">Accent Tint</span>
+            <div className="swatch-row">
+              {ACCENTS.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  title={a.label}
+                  className={`swatch-btn ${appearance.accent === a.id ? 'active' : ''}`}
+                  style={{ background: a.color }}
+                  onClick={() => onAppearanceChange({ ...appearance, accent: a.id })}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Glass Opacity */}
+          <div className="range-row">
+            <div className="range-label">
+              <span>Glass Opacity</span>
+              <span className="mono">{Math.round(appearance.glassOpacity * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0.25}
+              max={0.85}
+              step={0.01}
+              value={appearance.glassOpacity}
+              onChange={(e) =>
+                onAppearanceChange({ ...appearance, glassOpacity: parseFloat(e.target.value) })
+              }
+            />
+          </div>
+
+          {/* Glass Blur */}
+          <div className="range-row">
+            <div className="range-label">
+              <span>Backdrop Blur</span>
+              <span className="mono">{appearance.glassBlur}px</span>
+            </div>
+            <input
+              type="range"
+              min={8}
+              max={36}
+              step={1}
+              value={appearance.glassBlur}
+              onChange={(e) =>
+                onAppearanceChange({ ...appearance, glassBlur: parseInt(e.target.value, 10) })
+              }
+            />
+          </div>
+
+          {/* Scale */}
+          <div className="range-row">
+            <div className="range-label">
+              <span>Widget Scale</span>
+              <span className="mono">{Math.round(appearance.widgetScale * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0.85}
+              max={1.15}
+              step={0.01}
+              value={appearance.widgetScale}
+              onChange={(e) =>
+                onAppearanceChange({ ...appearance, widgetScale: parseFloat(e.target.value) })
+              }
+            />
+          </div>
+
+          {/* Wallpaper Preview */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span className="kv-label">Desktop Backdrop</span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+              {WALLPAPERS.map((wp) => (
+                <button
+                  key={wp.id}
+                  type="button"
+                  className={`preset-btn ${appearance.wallpaper === wp.id ? 'active' : ''}`}
+                  onClick={() => onAppearanceChange({ ...appearance, wallpaper: wp.id })}
+                >
+                  {wp.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Active Modules */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span className="kv-label">Active Skins</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+              {widgets.map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  className={`preset-btn ${w.visible ? 'active' : ''}`}
+                  style={{ padding: '4px 9px' }}
+                  onClick={() => toggleWidget(w.id)}
+                >
+                  {w.id.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+        </aside>
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className="glass-panel mono"
+          style={{
+            position: 'absolute',
+            top: 18,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 45,
+            padding: '8px 16px',
+            borderRadius: 999,
+            fontSize: 11.5,
+            color: 'var(--accent)',
+          }}
+        >
+          {toast}
+        </div>
+      )}
+
+      {/* Minimal Floating Rainmeter Dock */}
+      <div className="hud-floating-dock" role="toolbar" aria-label="HUD Controls">
+        <button
+          type="button"
+          className={`dock-pill-btn ${appearance.locked ? 'active' : ''}`}
+          onClick={() => onAppearanceChange({ ...appearance, locked: !appearance.locked })}
+        >
+          {appearance.locked ? <Lock size={13} /> : <Unlock size={13} />}
+          <span>{appearance.locked ? 'Locked' : 'Drag Unlocked'}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`dock-pill-btn ${appearance.snapToGrid ? 'active' : ''}`}
+          onClick={() => onAppearanceChange({ ...appearance, snapToGrid: !appearance.snapToGrid })}
+        >
+          <Move size={13} />
+          <span>Snap Grid</span>
+        </button>
+
+        <div className="dock-divider" />
+
+        {telemetry.source === 'simulated' && (
+          <button
+            type="button"
+            className="dock-pill-btn"
+            title="Trigger simulated render burst to watch temps and fan curves react"
+            onClick={() => {
+              simulator.triggerWorkloadSpike();
+              flashToast('Simulated thermal load burst triggered (12s)');
+            }}
+          >
+            <Flame size={13} />
+            <span>Load Burst</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className={`dock-pill-btn ${showStudioDrawer ? 'active' : ''}`}
+          onClick={() => setShowStudioDrawer((s) => !s)}
+        >
+          <Sliders size={13} />
+          <span>Customize Glass</span>
+        </button>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,118 @@
+name: Release Seer Monitor Installers
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: '--target aarch64-apple-darwin'
+            label: macOS Apple Silicon (.dmg)
+          - platform: macos-latest
+            args: '--target x86_64-apple-darwin'
+            label: macOS Intel (.dmg)
+          - platform: ubuntu-22.04
+            args: ''
+            label: Linux (.deb, .rpm, .AppImage)
+          - platform: windows-latest
+            args: ''
+            label: Windows (.exe NSIS, .msi)
+
+    name: Build ${{ matrix.label }}
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Install Linux Tauri dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            patchelf \
+            rpm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Enable signed auto-updater artifacts when signing key is present
+        id: updater_cfg
+        shell: bash
+        env:
+          UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$UPDATER_KEY" ]; then
+            echo 'extra_args=--config {"bundle":{"createUpdaterArtifacts":true}}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'extra_args=' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import Windows Code-Signing Certificate (if configured)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not [string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE)) {
+            $certPath = "$env:RUNNER_TEMP\seer-codesign.pfx"
+            [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $pwd = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+            $cert = Import-PfxCertificate -FilePath $certPath -CertStoreLocation Cert:\CurrentUser\My -Password $pwd
+            echo "WINDOWS_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          }
+
+      - name: Build, sign, notarize, and upload installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_WINDOWS_CERTIFICATE_THUMBPRINT: ${{ env.WINDOWS_THUMBPRINT }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Seer Monitor v__VERSION__'
+          releaseBody: |
+            ## Seer Monitor v__VERSION__
+
+            Native desktop installers:
+            - **macOS**: `.dmg` (Apple Silicon `aarch64` & Intel `x86_64`)
+            - **Windows**: `.exe` (NSIS Setup Wizard) & `.msi` (Enterprise Installer)
+            - **Linux**: `.AppImage`, `.deb` (Ubuntu/Debian), `.rpm` (Fedora/RHEL)
+
+            Includes native System Tray integration, Launch at Login (`--minimized`), and built-in auto-updates.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }} ${{ steps.updater_cfg.outputs.extra_args }}

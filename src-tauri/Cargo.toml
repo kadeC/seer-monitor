@@ -1,0 +1,25 @@
+[package]
+name = "seer-monitor"
+version = "0.1.0"
+description = "Seer Monitor — Rainmeter-inspired desktop hardware monitoring and cooling control suite"
+authors = ["Seer Monitor"]
+edition = "2021"
+
+[lib]
+name = "seer_monitor_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
+tauri-plugin-process = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.33"
+tokio = { version = "1", features = ["time", "sync"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-autostart = "2"
+tauri-plugin-updater = "2"
