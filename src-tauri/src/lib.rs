@@ -105,6 +105,7 @@ fn spawn_hud_widget(
         .inner_size(width, height)
         .decorations(false)
         .transparent(true)
+        .shadow(false)
         .resizable(false)
         .always_on_top(always_on_top)
         .skip_taskbar(true)

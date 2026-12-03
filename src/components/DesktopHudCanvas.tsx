@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ExternalLink,
   EyeOff,
@@ -19,6 +19,12 @@ import type {
   WidgetId,
   WidgetPlacement,
 } from '../types/telemetry';
+import {
+  computeResponsiveHudLayout,
+  DEFAULT_WIDGET_HEIGHTS,
+  HUD_CANVAS_PAD,
+  HUD_DOCK_CLEARANCE,
+} from '../services/hudLayout';
 import { DEFAULT_WIDGETS } from '../services/storage';
 import { invokeSpawnHudWidget, isTauriRuntime, simulator } from '../services/telemetryBridge';
 import { HudWidgetBody } from './HudWidgets';
@@ -58,10 +64,84 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
   onCoolingChange,
 }) => {
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const widgetRefs = useRef<Partial<Record<WidgetId, HTMLElement | null>>>({});
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
+  const [measuredHeights, setMeasuredHeights] = useState<Partial<Record<WidgetId, number>>>({});
   const [showStudioDrawer, setShowStudioDrawer] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<WidgetId | null>(null);
-  const dragMeta = useRef<{ id: WidgetId; offsetX: number; offsetY: number } | null>(null);
+  const dragMeta = useRef<{
+    id: WidgetId;
+    startClientX: number;
+    startClientY: number;
+    startWidgetX: number;
+    startWidgetY: number;
+    baseWidgets: WidgetPlacement[];
+    fitScale: number;
+    effectiveScale: number;
+    renderedWidth: number;
+    renderedHeight: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      setCanvasSize((prev) =>
+        Math.abs(prev.width - rect.width) < 0.5 && Math.abs(prev.height - rect.height) < 0.5
+          ? prev
+          : { width: rect.width, height: rect.height }
+      );
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const visibleWidgetKey = widgets
+    .filter((w) => w.visible)
+    .map((w) => w.id)
+    .join(',');
+
+  useEffect(() => {
+    const observer = new ResizeObserver(() => {
+      setMeasuredHeights((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const [id, el] of Object.entries(widgetRefs.current) as [WidgetId, HTMLElement | null][]) {
+          if (!el) continue;
+          const h = el.offsetHeight;
+          if (h > 0 && Math.abs((prev[id] ?? 0) - h) > 1) {
+            next[id] = h;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    });
+
+    for (const el of Object.values(widgetRefs.current)) {
+      if (el) observer.observe(el);
+    }
+
+    return () => observer.disconnect();
+  }, [visibleWidgetKey]);
+
+  const layout = useMemo(
+    () =>
+      computeResponsiveHudLayout(
+        widgets,
+        measuredHeights,
+        canvasSize.width,
+        canvasSize.height,
+        appearance.widgetScale
+      ),
+    [widgets, measuredHeights, canvasSize.width, canvasSize.height, appearance.widgetScale]
+  );
 
   const flashToast = (msg: string) => {
     setToast(msg);
@@ -76,30 +156,64 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
 
     e.currentTarget.setPointerCapture?.(e.pointerId);
     setDraggingId(widget.id);
+
+    const renderedHeight =
+      (measuredHeights[widget.id] ?? DEFAULT_WIDGET_HEIGHTS[widget.id]) * layout.effectiveScale;
+    const renderedWidth = widget.width * layout.effectiveScale;
+
+    // When operating at full scale, anchor widgets at their currently visible positions
+    // so dragging starts seamlessly without jumping any tiles.
+    const baseWidgets =
+      layout.fitScale >= 0.999
+        ? widgets.map((w) => {
+            const pos = layout.positions[w.id];
+            return pos ? { ...w, x: pos.x, y: pos.y } : w;
+          })
+        : widgets;
+
+    const currentBase = baseWidgets.find((w) => w.id === widget.id) ?? widget;
+
     dragMeta.current = {
       id: widget.id,
-      offsetX: e.clientX - canvasRect.left - widget.x,
-      offsetY: e.clientY - canvasRect.top - widget.y,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startWidgetX: currentBase.x,
+      startWidgetY: currentBase.y,
+      baseWidgets,
+      fitScale: layout.fitScale,
+      effectiveScale: layout.effectiveScale,
+      renderedWidth,
+      renderedHeight,
     };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragMeta.current || !canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
-    let nx = e.clientX - rect.left - dragMeta.current.offsetX;
-    let ny = e.clientY - rect.top - dragMeta.current.offsetY;
+    const meta = dragMeta.current;
+    const scaleDivisor = meta.fitScale < 0.999 ? meta.fitScale : 1;
+
+    let nx = meta.startWidgetX + (e.clientX - meta.startClientX) / scaleDivisor;
+    let ny = meta.startWidgetY + (e.clientY - meta.startClientY) / scaleDivisor;
 
     if (appearance.snapToGrid) {
       nx = Math.round(nx / 16) * 16;
       ny = Math.round(ny / 16) * 16;
     }
 
-    nx = Math.max(12, Math.min(rect.width - 180, nx));
-    ny = Math.max(12, Math.min(rect.height - 96, ny));
+    if (meta.fitScale >= 0.999) {
+      const maxX = Math.max(HUD_CANVAS_PAD, rect.width - meta.renderedWidth - HUD_CANVAS_PAD);
+      const maxY = Math.max(HUD_CANVAS_PAD, rect.height - meta.renderedHeight - HUD_DOCK_CLEARANCE);
+      nx = Math.max(HUD_CANVAS_PAD, Math.min(maxX, nx));
+      ny = Math.max(HUD_CANVAS_PAD, Math.min(maxY, ny));
+    } else {
+      nx = Math.max(HUD_CANVAS_PAD, nx);
+      ny = Math.max(HUD_CANVAS_PAD, ny);
+    }
 
-    const activeId = dragMeta.current.id;
+    const activeId = meta.id;
     onWidgetsChange(
-      widgets.map((w) => (w.id === activeId ? { ...w, x: nx, y: ny } : w))
+      meta.baseWidgets.map((w) => (w.id === activeId ? { ...w, x: nx, y: ny } : w))
     );
   };
 
@@ -110,7 +224,8 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
 
   const handlePopOut = async (widget: WidgetPlacement) => {
     if (isTauriRuntime()) {
-      const ok = await invokeSpawnHudWidget(widget.id, widget.width + 16, 220, false);
+      const height = measuredHeights[widget.id] ?? DEFAULT_WIDGET_HEIGHTS[widget.id];
+      const ok = await invokeSpawnHudWidget(widget.id, widget.width, height, false);
       if (ok) {
         flashToast(`Detached "${widget.title}" as native transparent desktop overlay`);
       }
@@ -140,15 +255,19 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
         .filter((w) => w.visible)
         .map((widget) => {
           const isDragging = draggingId === widget.id;
+          const pos = layout.positions[widget.id] ?? { x: widget.x, y: widget.y };
           return (
             <section
               key={widget.id}
+              ref={(node) => {
+                widgetRefs.current[widget.id] = node;
+              }}
               className={`glass-panel hud-widget ${!appearance.locked ? 'draggable' : ''} ${isDragging ? 'dragging' : ''}`}
               style={{
-                left: widget.x,
-                top: widget.y,
+                left: pos.x,
+                top: pos.y,
                 width: widget.width,
-                transform: `scale(${appearance.widgetScale})`,
+                transform: `scale(${layout.effectiveScale})`,
                 zIndex: isDragging ? 35 : 15,
               }}
               onPointerDown={(e) => handlePointerDown(e, widget)}

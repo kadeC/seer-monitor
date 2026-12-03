@@ -16,12 +16,12 @@ export interface PersistedState {
 }
 
 export const DEFAULT_WIDGETS: WidgetPlacement[] = [
-  { id: 'clock', title: 'Chronometer & Uptime', visible: true, x: 44, y: 36, width: 320 },
-  { id: 'cpu', title: 'CPU & Thermal Core', visible: true, x: 44, y: 228, width: 320 },
-  { id: 'gpu', title: 'GPU & VRAM Telemetry', visible: true, x: 392, y: 228, width: 320 },
-  { id: 'memory', title: 'Memory & Storage', visible: true, x: 44, y: 468, width: 320 },
-  { id: 'network', title: 'Network Waveform', visible: true, x: 392, y: 468, width: 320 },
-  { id: 'cooling', title: 'Cooling Profile Pill', visible: true, x: 392, y: 36, width: 320 },
+  { id: 'clock', title: 'Chronometer & Uptime', visible: true, x: 40, y: 36, width: 320 },
+  { id: 'cpu', title: 'CPU & Thermal Core', visible: true, x: 460, y: 36, width: 320 },
+  { id: 'gpu', title: 'GPU & VRAM Telemetry', visible: true, x: 880, y: 36, width: 320 },
+  { id: 'memory', title: 'Memory & Storage', visible: true, x: 40, y: 276, width: 320 },
+  { id: 'network', title: 'Network Waveform', visible: true, x: 460, y: 276, width: 320 },
+  { id: 'cooling', title: 'Cooling Profile Pill', visible: true, x: 880, y: 276, width: 320 },
 ];
 
 export const DEFAULT_APPEARANCE: AppearanceConfig = {

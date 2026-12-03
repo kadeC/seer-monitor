@@ -28,6 +28,7 @@ import type {
   WidgetId,
   WidgetPlacement,
 } from '../types/telemetry';
+import { DEFAULT_WIDGET_HEIGHTS } from '../services/hudLayout';
 import { DEFAULT_WIDGETS } from '../services/storage';
 import {
   checkForUpdates,
@@ -736,7 +737,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                           type="button"
                           className="preset-btn"
                           style={{ padding: '4px 9px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                          onClick={() => invokeSpawnHudWidget(w.id, w.width + 16, 220, false)}
+                          onClick={() => invokeSpawnHudWidget(w.id, w.width, DEFAULT_WIDGET_HEIGHTS[w.id], false)}
                         >
                           <ExternalLink size={11} />
                           <span>Detach</span>
@@ -758,7 +759,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                   </div>
                 </div>
                 <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Seer Monitor v0.1.0
+                  Seer Monitor v0.1.1
                 </span>
               </div>
 
