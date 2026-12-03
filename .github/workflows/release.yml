@@ -85,22 +85,45 @@ jobs:
             [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
             $pwd = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
             $cert = Import-PfxCertificate -FilePath $certPath -CertStoreLocation Cert:\CurrentUser\My -Password $pwd
-            echo "WINDOWS_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+            echo "TAURI_WINDOWS_CERTIFICATE_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
           }
+
+      - name: Configure optional signing environment
+        shell: bash
+        env:
+          _TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          _TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          _APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          _APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          _APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          _APPLE_ID: ${{ secrets.APPLE_ID }}
+          _APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          _APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          export_if_set() {
+            local name="$1"
+            local val="$2"
+            if [ -n "$val" ]; then
+              {
+                echo "${name}<<EOF_TAURI_SIGNING_ENV"
+                printf '%s\n' "$val"
+                echo "EOF_TAURI_SIGNING_ENV"
+              } >> "$GITHUB_ENV"
+            fi
+          }
+          export_if_set TAURI_SIGNING_PRIVATE_KEY "$_TAURI_SIGNING_PRIVATE_KEY"
+          export_if_set TAURI_SIGNING_PRIVATE_KEY_PASSWORD "$_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+          export_if_set APPLE_CERTIFICATE "$_APPLE_CERTIFICATE"
+          export_if_set APPLE_CERTIFICATE_PASSWORD "$_APPLE_CERTIFICATE_PASSWORD"
+          export_if_set APPLE_SIGNING_IDENTITY "$_APPLE_SIGNING_IDENTITY"
+          export_if_set APPLE_ID "$_APPLE_ID"
+          export_if_set APPLE_PASSWORD "$_APPLE_PASSWORD"
+          export_if_set APPLE_TEAM_ID "$_APPLE_TEAM_ID"
 
       - name: Build, sign, notarize, and upload installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          TAURI_WINDOWS_CERTIFICATE_THUMBPRINT: ${{ env.WINDOWS_THUMBPRINT }}
         with:
           tagName: v__VERSION__
           releaseName: 'Seer Monitor v__VERSION__'
