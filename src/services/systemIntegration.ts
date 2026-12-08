@@ -68,7 +68,7 @@ export async function checkForUpdates(): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
       status: 'preview',
-      message: 'Seer Monitor v0.2.1 — Auto-updater active in native desktop builds',
+      message: 'Seer Monitor v0.2.2 — Auto-updater active in native desktop builds',
     };
   }
   try {
@@ -77,7 +77,7 @@ export async function checkForUpdates(): Promise<UpdateCheckResult> {
     if (!update) {
       return {
         status: 'up_to_date',
-        message: 'You are on the latest version (v0.2.1).',
+        message: 'You are on the latest version (v0.2.2).',
       };
     }
     return {

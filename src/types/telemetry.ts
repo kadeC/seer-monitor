@@ -152,5 +152,6 @@ export interface AppearanceConfig {
   widgetScale: number; // 0.85 to 1.15
   snapToGrid: boolean;
   locked: boolean;
+  centerLayout: boolean;
   wallpaper: WallpaperPresetId;
 }

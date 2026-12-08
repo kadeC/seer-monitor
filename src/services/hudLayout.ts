@@ -120,17 +120,111 @@ function pairSeparation(a: ProjectedWidgetRect, b: ProjectedWidgetRect): number 
   return Math.max(gapX, gapY);
 }
 
+function computeCenteredHudLayout(
+  visible: WidgetPlacement[],
+  fallbackPositions: Record<WidgetId, { x: number; y: number }>,
+  getHeight: (id: WidgetId) => number,
+  canvasWidth: number,
+  canvasHeight: number,
+  userScale: number
+): ResponsiveHudLayout {
+  const usableW = Math.max(120, canvasWidth - HUD_CANVAS_PAD * 2);
+  const usableH = Math.max(120, canvasHeight - HUD_CANVAS_PAD - HUD_DOCK_CLEARANCE);
+
+  const count = visible.length;
+  const cols = count <= 3 ? count : count === 4 ? 2 : 3;
+  const rows: WidgetPlacement[][] = [];
+  for (let i = 0; i < count; i += cols) {
+    rows.push(visible.slice(i, i + cols));
+  }
+
+  const baseGapX = 24;
+  const baseGapY = 22;
+  const minGap = 12;
+
+  const measureAt = (gapX: number, gapY: number, scale: number) => {
+    const rowMetrics = rows.map((row) => {
+      const width =
+        row.reduce((sum, w) => sum + w.width * scale, 0) +
+        Math.max(0, row.length - 1) * gapX;
+      const height = Math.max(...row.map((w) => getHeight(w.id) * scale));
+      return { width, height };
+    });
+    const totalW = Math.max(...rowMetrics.map((r) => r.width));
+    const totalH =
+      rowMetrics.reduce((sum, r) => sum + r.height, 0) +
+      Math.max(0, rows.length - 1) * gapY;
+    return { rowMetrics, totalW, totalH };
+  };
+
+  // First gently tighten gaps before scaling widgets down.
+  const maxRowItems = Math.max(...rows.map((r) => r.length));
+  const rawMaxRowContentW = Math.max(
+    ...rows.map((r) => r.reduce((sum, w) => sum + w.width * userScale, 0))
+  );
+  const rawTotalContentH = rows.reduce(
+    (sum, r) => sum + Math.max(...r.map((w) => getHeight(w.id) * userScale)),
+    0
+  );
+
+  const availGapX =
+    maxRowItems > 1 ? (usableW - rawMaxRowContentW) / (maxRowItems - 1) : baseGapX;
+  const availGapY =
+    rows.length > 1 ? (usableH - rawTotalContentH) / (rows.length - 1) : baseGapY;
+
+  let gapX = clamp(availGapX, minGap, baseGapX);
+  let gapY = clamp(availGapY, minGap, baseGapY);
+
+  const minNeeded = measureAt(minGap, minGap, userScale);
+  let fitScale = 1;
+  if (minNeeded.totalW > usableW || minNeeded.totalH > usableH) {
+    fitScale = clamp(
+      Math.min(usableW / minNeeded.totalW, usableH / minNeeded.totalH),
+      MIN_FIT_SCALE,
+      1
+    );
+    gapX = minGap * fitScale;
+    gapY = minGap * fitScale;
+  }
+
+  const effectiveScale = userScale * fitScale;
+  const { rowMetrics, totalH } = measureAt(gapX, gapY, effectiveScale);
+
+  const positions = { ...fallbackPositions };
+  let curY = HUD_CANVAS_PAD + Math.max(0, (usableH - totalH) / 2);
+
+  rows.forEach((row, rIdx) => {
+    const { width: rowW, height: rowH } = rowMetrics[rIdx];
+    let curX = HUD_CANVAS_PAD + Math.max(0, (usableW - rowW) / 2);
+    for (const w of row) {
+      positions[w.id] = {
+        x: Math.round(curX),
+        y: Math.round(curY),
+      };
+      curX += w.width * effectiveScale + gapX;
+    }
+    curY += rowH + gapY;
+  });
+
+  return {
+    positions,
+    fitScale,
+    effectiveScale,
+  };
+}
+
 /**
  * Computes responsive positions (and, if needed, a gentle uniform fitScale) so
- * HUD tiles move smoothly with the window instead of getting clipped when the
- * window is resized smaller.
+ * HUD tiles stay centered in centered mode and move smoothly with the window
+ * instead of getting clipped when the window is resized smaller.
  */
 export function computeResponsiveHudLayout(
   widgets: WidgetPlacement[],
   measuredHeights: Partial<Record<WidgetId, number>>,
   canvasWidth: number,
   canvasHeight: number,
-  userScale: number
+  userScale: number,
+  centerLayout = false
 ): ResponsiveHudLayout {
   const fallbackPositions = {} as Record<WidgetId, { x: number; y: number }>;
   for (const w of widgets) {
@@ -147,6 +241,17 @@ export function computeResponsiveHudLayout(
   }
 
   const getHeight = (id: WidgetId) => measuredHeights[id] ?? DEFAULT_WIDGET_HEIGHTS[id];
+
+  if (centerLayout) {
+    return computeCenteredHudLayout(
+      visible,
+      fallbackPositions,
+      getHeight,
+      canvasWidth,
+      canvasHeight,
+      userScale
+    );
+  }
 
   // Record pairs that were non-overlapping in the original stored layout so resizing
   // never pushes separated tiles on top of each other.

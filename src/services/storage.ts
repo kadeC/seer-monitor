@@ -17,12 +17,12 @@ export interface PersistedState {
 }
 
 export const DEFAULT_WIDGETS: WidgetPlacement[] = [
-  { id: 'clock', title: 'Chronometer & Uptime', visible: true, x: 40, y: 36, width: 320 },
-  { id: 'cpu', title: 'CPU & Thermal Core', visible: true, x: 460, y: 36, width: 320 },
-  { id: 'gpu', title: 'GPU & VRAM Telemetry', visible: true, x: 880, y: 36, width: 320 },
-  { id: 'memory', title: 'Memory & Storage', visible: true, x: 40, y: 276, width: 320 },
-  { id: 'network', title: 'Network Waveform', visible: true, x: 460, y: 276, width: 320 },
-  { id: 'cooling', title: 'Cooling Profile Pill', visible: true, x: 880, y: 276, width: 320 },
+  { id: 'clock', title: 'Chronometer & Uptime', visible: true, x: 116, y: 127, width: 320 },
+  { id: 'cpu', title: 'CPU & Thermal Core', visible: true, x: 460, y: 127, width: 320 },
+  { id: 'gpu', title: 'GPU & VRAM Telemetry', visible: true, x: 804, y: 127, width: 320 },
+  { id: 'memory', title: 'Memory & Storage', visible: true, x: 116, y: 357, width: 320 },
+  { id: 'network', title: 'Network Waveform', visible: true, x: 460, y: 357, width: 320 },
+  { id: 'cooling', title: 'Cooling Profile Pill', visible: true, x: 804, y: 357, width: 320 },
 ];
 
 export const DEFAULT_APPEARANCE: AppearanceConfig = {
@@ -36,6 +36,7 @@ export const DEFAULT_APPEARANCE: AppearanceConfig = {
   widgetScale: 1,
   snapToGrid: true,
   locked: false,
+  centerLayout: true,
   wallpaper: 'alpine',
 };
 
@@ -80,6 +81,7 @@ function hydrateAppearance(raw?: Partial<AppearanceConfig>): AppearanceConfig {
     theme,
     savedThemes: Array.isArray(raw.savedThemes) ? raw.savedThemes : [],
     clockFormat: raw.clockFormat === '12h' ? '12h' : '24h',
+    centerLayout: typeof raw.centerLayout === 'boolean' ? raw.centerLayout : true,
   };
 }
 

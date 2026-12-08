@@ -3,6 +3,7 @@ import {
   ExternalLink,
   EyeOff,
   Flame,
+  LayoutGrid,
   Lock,
   Move,
   RotateCcw,
@@ -137,9 +138,17 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
         measuredHeights,
         canvasSize.width,
         canvasSize.height,
-        appearance.widgetScale
+        appearance.widgetScale,
+        appearance.centerLayout
       ),
-    [widgets, measuredHeights, canvasSize.width, canvasSize.height, appearance.widgetScale]
+    [
+      widgets,
+      measuredHeights,
+      canvasSize.width,
+      canvasSize.height,
+      appearance.widgetScale,
+      appearance.centerLayout,
+    ]
   );
 
   const flashToast = (msg: string) => {
@@ -160,13 +169,19 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
       (measuredHeights[widget.id] ?? DEFAULT_WIDGET_HEIGHTS[widget.id]) * layout.effectiveScale;
     const renderedWidth = widget.width * layout.effectiveScale;
 
-    // When operating at full scale, anchor widgets at their currently visible positions
-    // so dragging starts seamlessly without jumping any tiles.
+    // Anchor widgets at their currently visible positions so dragging starts seamlessly
+    // without jumping any tiles (including when transitioning out of centered mode).
     const baseWidgets =
-      layout.fitScale >= 0.999
+      layout.fitScale >= 0.999 || appearance.centerLayout
         ? widgets.map((w) => {
             const pos = layout.positions[w.id];
-            return pos ? { ...w, x: pos.x, y: pos.y } : w;
+            if (!pos) return w;
+            const inv = layout.fitScale < 0.999 ? 1 / layout.fitScale : 1;
+            return {
+              ...w,
+              x: Math.round(pos.x * inv),
+              y: Math.round(pos.y * inv),
+            };
           })
         : widgets;
 
@@ -190,10 +205,21 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
     if (!dragMeta.current || !canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
     const meta = dragMeta.current;
+    const dx = e.clientX - meta.startClientX;
+    const dy = e.clientY - meta.startClientY;
+
+    if (appearance.centerLayout && Math.hypot(dx, dy) < 3) {
+      return;
+    }
+
+    if (appearance.centerLayout) {
+      onAppearanceChange({ ...appearance, centerLayout: false });
+    }
+
     const scaleDivisor = meta.fitScale < 0.999 ? meta.fitScale : 1;
 
-    let nx = meta.startWidgetX + (e.clientX - meta.startClientX) / scaleDivisor;
-    let ny = meta.startWidgetY + (e.clientY - meta.startClientY) / scaleDivisor;
+    let nx = meta.startWidgetX + dx / scaleDivisor;
+    let ny = meta.startWidgetY + dy / scaleDivisor;
 
     if (appearance.snapToGrid) {
       nx = Math.round(nx / 16) * 16;
@@ -239,7 +265,8 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
 
   const resetLayout = () => {
     onWidgetsChange(DEFAULT_WIDGETS.map((w) => ({ ...w })));
-    flashToast('Widget layout reset to default formation');
+    onAppearanceChange({ ...appearance, centerLayout: true });
+    flashToast('Tiles centered to default formation');
   };
 
   return (
@@ -585,6 +612,19 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
         >
           <Move size={13} />
           <span>Snap Grid</span>
+        </button>
+
+        <button
+          type="button"
+          className={`dock-pill-btn ${appearance.centerLayout ? 'active' : ''}`}
+          title="Keep tiles centered in the window"
+          onClick={() => {
+            onAppearanceChange({ ...appearance, centerLayout: true });
+            flashToast('Tiles centered in window');
+          }}
+        >
+          <LayoutGrid size={13} />
+          <span>Center</span>
         </button>
 
         <div className="dock-divider" />

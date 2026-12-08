@@ -656,7 +656,10 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               <button
                 type="button"
                 className="ghost-btn"
-                onClick={() => onWidgetsChange(DEFAULT_WIDGETS.map((w) => ({ ...w })))}
+                onClick={() => {
+                  onWidgetsChange(DEFAULT_WIDGETS.map((w) => ({ ...w })));
+                  onAppearanceChange({ ...appearance, centerLayout: true });
+                }}
               >
                 <RotateCcw size={13} />
                 <span>Reset Positions</span>
@@ -1049,7 +1052,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                   </div>
                 </div>
                 <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Seer Monitor v0.2.1
+                  Seer Monitor v0.2.2
                 </span>
               </div>
 
