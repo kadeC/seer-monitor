@@ -10,7 +10,6 @@ import {
   Unlock,
 } from 'lucide-react';
 import type {
-  AccentPresetId,
   AppearanceConfig,
   CoolingConfig,
   TelemetryHistory,
@@ -26,6 +25,12 @@ import {
   HUD_DOCK_CLEARANCE,
 } from '../services/hudLayout';
 import { DEFAULT_WIDGETS } from '../services/storage';
+import {
+  applyThemePreset,
+  BUILTIN_THEMES,
+  QUICK_ACCENT_SWATCHES,
+  updateCustomThemeTokens,
+} from '../services/themes';
 import { invokeSpawnHudWidget, isTauriRuntime, simulator } from '../services/telemetryBridge';
 import { HudWidgetBody } from './HudWidgets';
 
@@ -40,17 +45,11 @@ interface DesktopHudCanvasProps {
   onCoolingChange: (next: CoolingConfig) => void;
 }
 
-const ACCENTS: { id: AccentPresetId; color: string; label: string }[] = [
-  { id: 'glacier', color: '#67e8f9', label: 'Glacier' },
-  { id: 'titanium', color: '#e2e8f0', label: 'Titanium' },
-  { id: 'amber', color: '#fbbf24', label: 'Amber' },
-  { id: 'sage', color: '#6ee7b7', label: 'Sage' },
-];
-
 const WALLPAPERS: { id: WallpaperPresetId; label: string }[] = [
-  { id: 'alpine', label: 'Alpine Mist' },
+  { id: 'theme', label: 'Theme Glow' },
+  { id: 'alpine', label: 'Alpine' },
   { id: 'obsidian', label: 'Obsidian' },
-  { id: 'slate', label: 'Nordic Slate' },
+  { id: 'slate', label: 'Slate' },
 ];
 
 export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
@@ -276,6 +275,22 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
               <div className="widget-header">
                 <span className="widget-kicker">{widget.title}</span>
                 <div className="widget-actions">
+                  {widget.id === 'clock' && (
+                    <button
+                      type="button"
+                      className="widget-icon-btn mono"
+                      style={{ width: 'auto', padding: '0 6px', fontSize: 9.5, letterSpacing: '0.04em' }}
+                      title={`Switch to ${appearance.clockFormat === '24h' ? '12-hour' : '24-hour'} clock`}
+                      onClick={() =>
+                        onAppearanceChange({
+                          ...appearance,
+                          clockFormat: appearance.clockFormat === '24h' ? '12h' : '24h',
+                        })
+                      }
+                    >
+                      {appearance.clockFormat === '24h' ? '24H' : '12H'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="widget-icon-btn"
@@ -300,6 +315,7 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
                 telemetry={telemetry}
                 history={history}
                 cooling={cooling}
+                clockFormat={appearance.clockFormat}
                 onCoolingChange={onCoolingChange}
               />
             </section>
@@ -321,20 +337,100 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
             </button>
           </div>
 
-          {/* Accent Swatches */}
+          {/* Theme Presets (Built-in + Saved Custom Themes) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-            <span className="kv-label">Accent Tint</span>
-            <div className="swatch-row">
-              {ACCENTS.map((a) => (
+            <span className="kv-label">Theme Presets</span>
+            <div className="theme-preset-grid compact">
+              {[...BUILTIN_THEMES, ...appearance.savedThemes].map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`theme-preset-btn ${appearance.themeId === preset.id ? 'active' : ''}`}
+                  onClick={() => onAppearanceChange(applyThemePreset(appearance, preset))}
+                >
+                  <span className="theme-dots" aria-hidden="true">
+                    <span style={{ background: preset.tokens.background }} />
+                    <span style={{ background: preset.tokens.surface }} />
+                    <span style={{ background: preset.tokens.accent }} />
+                  </span>
+                  <span className="theme-preset-name">{preset.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Custom Theme Colors */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <span className="kv-label">Custom Colors</span>
+            <div className="color-picker-row">
+              <label className="color-field">
+                <span>Accent</span>
+                <input
+                  type="color"
+                  className="color-input"
+                  value={appearance.theme.accent}
+                  onChange={(e) =>
+                    onAppearanceChange(updateCustomThemeTokens(appearance, { accent: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="color-field">
+                <span>Surface</span>
+                <input
+                  type="color"
+                  className="color-input"
+                  value={appearance.theme.surface}
+                  onChange={(e) =>
+                    onAppearanceChange(updateCustomThemeTokens(appearance, { surface: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="color-field">
+                <span>Canvas</span>
+                <input
+                  type="color"
+                  className="color-input"
+                  value={appearance.theme.background}
+                  onChange={(e) =>
+                    onAppearanceChange(updateCustomThemeTokens(appearance, { background: e.target.value }))
+                  }
+                />
+              </label>
+            </div>
+            <div className="swatch-row" style={{ flexWrap: 'wrap' }}>
+              {QUICK_ACCENT_SWATCHES.map((a) => (
                 <button
                   key={a.id}
                   type="button"
                   title={a.label}
-                  className={`swatch-btn ${appearance.accent === a.id ? 'active' : ''}`}
-                  style={{ background: a.color }}
-                  onClick={() => onAppearanceChange({ ...appearance, accent: a.id })}
+                  className={`swatch-btn ${appearance.theme.accent.toLowerCase() === a.hex.toLowerCase() ? 'active' : ''}`}
+                  style={{ background: a.hex }}
+                  onClick={() =>
+                    onAppearanceChange(updateCustomThemeTokens(appearance, { accent: a.hex }))
+                  }
                 />
               ))}
+            </div>
+          </div>
+
+          {/* Clock Format */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span className="kv-label">Clock Format</span>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+              <button
+                type="button"
+                className={`preset-btn ${appearance.clockFormat === '24h' ? 'active' : ''}`}
+                onClick={() => onAppearanceChange({ ...appearance, clockFormat: '24h' })}
+              >
+                24H Military
+              </button>
+              <button
+                type="button"
+                className={`preset-btn ${appearance.clockFormat === '12h' ? 'active' : ''}`}
+                onClick={() => onAppearanceChange({ ...appearance, clockFormat: '12h' })}
+              >
+                12H AM/PM
+              </button>
             </div>
           </div>
 
@@ -347,7 +443,7 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
             <input
               type="range"
               min={0.25}
-              max={0.85}
+              max={0.9}
               step={0.01}
               value={appearance.glassOpacity}
               onChange={(e) =>
@@ -374,6 +470,28 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
             />
           </div>
 
+          {/* Corner Radius */}
+          <div className="range-row">
+            <div className="range-label">
+              <span>Corner Radius</span>
+              <span className="mono">{appearance.theme.borderRadius}px</span>
+            </div>
+            <input
+              type="range"
+              min={6}
+              max={24}
+              step={1}
+              value={appearance.theme.borderRadius}
+              onChange={(e) =>
+                onAppearanceChange(
+                  updateCustomThemeTokens(appearance, {
+                    borderRadius: parseInt(e.target.value, 10),
+                  })
+                )
+              }
+            />
+          </div>
+
           {/* Scale */}
           <div className="range-row">
             <div className="range-label">
@@ -395,7 +513,7 @@ export const DesktopHudCanvas: React.FC<DesktopHudCanvasProps> = ({
           {/* Wallpaper Preview */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span className="kv-label">Desktop Backdrop</span>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 5 }}>
               {WALLPAPERS.map((wp) => (
                 <button
                   key={wp.id}

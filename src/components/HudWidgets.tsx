@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type {
+  ClockFormat,
   CoolingConfig,
   CoolingPresetId,
   TelemetryHistory,
@@ -36,10 +37,14 @@ interface WidgetContentProps {
   telemetry: TelemetrySnapshot;
   history: TelemetryHistory;
   cooling: CoolingConfig;
+  clockFormat?: ClockFormat;
   onCoolingChange: (next: CoolingConfig) => void;
 }
 
-const ClockWidgetBody: React.FC<{ telemetry: TelemetrySnapshot }> = ({ telemetry }) => {
+const ClockWidgetBody: React.FC<{ telemetry: TelemetrySnapshot; clockFormat: ClockFormat }> = ({
+  telemetry,
+  clockFormat,
+}) => {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -47,7 +52,12 @@ const ClockWidgetBody: React.FC<{ telemetry: TelemetrySnapshot }> = ({ telemetry
     return () => window.clearInterval(t);
   }, []);
 
-  const hh = String(now.getHours()).padStart(2, '0');
+  const rawHours = now.getHours();
+  const is12h = clockFormat === '12h';
+  const period = rawHours >= 12 ? 'PM' : 'AM';
+  const displayHour = is12h
+    ? String(rawHours % 12 || 12)
+    : String(rawHours).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
   const dateStr = now.toLocaleDateString('en-US', {
@@ -59,8 +69,9 @@ const ClockWidgetBody: React.FC<{ telemetry: TelemetrySnapshot }> = ({ telemetry
   return (
     <div>
       <div className="clock-time tabular">
-        {hh}:{mm}
+        {displayHour}:{mm}
         <span className="clock-seconds">{ss}</span>
+        {is12h && <span className="clock-period">{period}</span>}
       </div>
       <div className="clock-date">{dateStr}</div>
       <div className="clock-meta-row">
@@ -76,11 +87,12 @@ export const HudWidgetBody: React.FC<WidgetContentProps> = ({
   telemetry,
   history,
   cooling,
+  clockFormat = '24h',
   onCoolingChange,
 }) => {
   switch (id) {
     case 'clock':
-      return <ClockWidgetBody telemetry={telemetry} />;
+      return <ClockWidgetBody telemetry={telemetry} clockFormat={clockFormat} />;
 
     case 'cpu': {
       const tColor = thermalColor(telemetry.cpuTempC);

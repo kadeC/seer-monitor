@@ -4,6 +4,7 @@ import type {
   LightingConfig,
   WidgetPlacement,
 } from '../types/telemetry';
+import { DEFAULT_THEME_TOKENS, LEGACY_ACCENT_HEX } from './themes';
 import { PRESET_CURVES } from './telemetryBridge';
 
 const STORAGE_KEY = 'seer_monitor_state_v1';
@@ -26,6 +27,10 @@ export const DEFAULT_WIDGETS: WidgetPlacement[] = [
 
 export const DEFAULT_APPEARANCE: AppearanceConfig = {
   accent: 'glacier',
+  themeId: 'obsidian',
+  theme: { ...DEFAULT_THEME_TOKENS },
+  savedThemes: [],
+  clockFormat: '24h',
   glassOpacity: 0.56,
   glassBlur: 22,
   widgetScale: 1,
@@ -49,30 +54,60 @@ export const DEFAULT_LIGHTING: LightingConfig = {
   syncAll: true,
 };
 
+function hydrateAppearance(raw?: Partial<AppearanceConfig>): AppearanceConfig {
+  if (!raw) {
+    return {
+      ...DEFAULT_APPEARANCE,
+      theme: { ...DEFAULT_THEME_TOKENS },
+      savedThemes: [],
+    };
+  }
+
+  const legacyAccent =
+    raw.accent && raw.accent !== 'custom' && raw.accent in LEGACY_ACCENT_HEX
+      ? LEGACY_ACCENT_HEX[raw.accent]
+      : DEFAULT_THEME_TOKENS.accent;
+
+  const theme = {
+    ...DEFAULT_THEME_TOKENS,
+    accent: legacyAccent,
+    ...(raw.theme ?? {}),
+  };
+
+  return {
+    ...DEFAULT_APPEARANCE,
+    ...raw,
+    theme,
+    savedThemes: Array.isArray(raw.savedThemes) ? raw.savedThemes : [],
+    clockFormat: raw.clockFormat === '12h' ? '12h' : '24h',
+  };
+}
+
 export function loadPersistedState(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       return {
         widgets: DEFAULT_WIDGETS,
-        appearance: DEFAULT_APPEARANCE,
+        appearance: hydrateAppearance(),
         cooling: DEFAULT_COOLING,
         lighting: DEFAULT_LIGHTING,
       };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     return {
-      widgets: Array.isArray(parsed.widgets) && parsed.widgets.length === DEFAULT_WIDGETS.length
-        ? parsed.widgets
-        : DEFAULT_WIDGETS,
-      appearance: { ...DEFAULT_APPEARANCE, ...(parsed.appearance ?? {}) },
+      widgets:
+        Array.isArray(parsed.widgets) && parsed.widgets.length === DEFAULT_WIDGETS.length
+          ? parsed.widgets
+          : DEFAULT_WIDGETS,
+      appearance: hydrateAppearance(parsed.appearance),
       cooling: { ...DEFAULT_COOLING, ...(parsed.cooling ?? {}) },
       lighting: { ...DEFAULT_LIGHTING, ...(parsed.lighting ?? {}) },
     };
   } catch {
     return {
       widgets: DEFAULT_WIDGETS,
-      appearance: DEFAULT_APPEARANCE,
+      appearance: hydrateAppearance(),
       cooling: DEFAULT_COOLING,
       lighting: DEFAULT_LIGHTING,
     };

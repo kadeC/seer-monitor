@@ -10,6 +10,7 @@ import type {
   WidgetPlacement,
 } from './types/telemetry';
 import { loadPersistedState, savePersistedState } from './services/storage';
+import { applyThemeToRoot } from './services/themes';
 import {
   invokeUpdateCooling,
   invokeUpdateLighting,
@@ -48,6 +49,7 @@ export function App() {
 
   const coolingRef = useRef(cooling);
   coolingRef.current = cooling;
+  const lastRemoteAppearanceRef = useRef<string | null>(null);
 
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(() =>
     simulator.sample(initial.cooling)
@@ -65,18 +67,32 @@ export function App() {
     };
   });
 
-  // Sync dynamic glass CSS tokens to root
+  // Sync full customizable theme & glass CSS tokens to document root
   useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute('data-accent', appearance.accent);
-    root.style.setProperty('--glass-opacity', String(appearance.glassOpacity));
-    root.style.setProperty('--glass-blur', `${appearance.glassBlur}px`);
+    applyThemeToRoot(appearance);
   }, [appearance]);
 
-  // Persist changes locally
+  // Persist changes locally (skip overwriting main layout from standalone overlays unless appearance changed)
   useEffect(() => {
+    if (standaloneWidget) {
+      const current = loadPersistedState();
+      savePersistedState({ ...current, appearance });
+      return;
+    }
     savePersistedState({ widgets, appearance, cooling, lighting });
-  }, [widgets, appearance, cooling, lighting]);
+  }, [widgets, appearance, cooling, lighting, standaloneWidget]);
+
+  // Broadcast appearance changes to other open Tauri windows (e.g. detached overlays)
+  const updateAppearance = (next: AppearanceConfig) => {
+    setAppearance(next);
+    if (isTauriRuntime()) {
+      const serialized = JSON.stringify(next);
+      lastRemoteAppearanceRef.current = serialized;
+      void import('@tauri-apps/api/event').then(({ emit }) =>
+        emit('appearance-updated', next)
+      );
+    }
+  };
 
   // Subscribe to native Tauri Rust 1Hz telemetry stream or browser physics simulator
   useEffect(() => {
@@ -108,11 +124,23 @@ export function App() {
     };
   }, []);
 
-  // Listen for OS System Tray events (cooling profile switches & Check for Updates)
+  // Sync appearance across windows via localStorage storage events
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== 'seer_monitor_state_v1') return;
+      const reloaded = loadPersistedState();
+      setAppearance(reloaded.appearance);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // Listen for OS System Tray events and cross-window theme/clock sync
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let unlistenCooling: (() => void) | undefined;
     let unlistenUpdates: (() => void) | undefined;
+    let unlistenAppearance: (() => void) | undefined;
 
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
       unlistenCooling = await listen<CoolingConfig>('cooling-updated', (e) => {
@@ -122,11 +150,18 @@ export function App() {
         setMode('control');
         setUpdateTrigger((n) => n + 1);
       });
+      unlistenAppearance = await listen<AppearanceConfig>('appearance-updated', (e) => {
+        const serialized = JSON.stringify(e.payload);
+        if (serialized === lastRemoteAppearanceRef.current) return;
+        lastRemoteAppearanceRef.current = serialized;
+        setAppearance(e.payload);
+      });
     });
 
     return () => {
       unlistenCooling?.();
       unlistenUpdates?.();
+      unlistenAppearance?.();
     };
   }, []);
 
@@ -138,6 +173,13 @@ export function App() {
   const handleLightingChange = (next: LightingConfig) => {
     setLighting(next);
     void invokeUpdateLighting(next);
+  };
+
+  const handleToggleClockFormat = () => {
+    updateAppearance({
+      ...appearance,
+      clockFormat: appearance.clockFormat === '24h' ? '12h' : '24h',
+    });
   };
 
   const handleWindowControl = async (action: 'min' | 'max' | 'close') => {
@@ -156,7 +198,9 @@ export function App() {
         telemetry={telemetry}
         history={history}
         cooling={cooling}
+        clockFormat={appearance.clockFormat}
         onCoolingChange={handleCoolingChange}
+        onToggleClockFormat={handleToggleClockFormat}
       />
     );
   }
@@ -271,7 +315,7 @@ export function App() {
           history={history}
           cooling={cooling}
           onWidgetsChange={setWidgets}
-          onAppearanceChange={setAppearance}
+          onAppearanceChange={updateAppearance}
           onCoolingChange={handleCoolingChange}
         />
       ) : (
@@ -286,7 +330,7 @@ export function App() {
           onCoolingChange={handleCoolingChange}
           onLightingChange={handleLightingChange}
           onWidgetsChange={setWidgets}
-          onAppearanceChange={setAppearance}
+          onAppearanceChange={updateAppearance}
         />
       )}
     </div>

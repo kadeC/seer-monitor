@@ -117,12 +117,37 @@ export interface WidgetPlacement {
   poppedOut?: boolean;
 }
 
-export type AccentPresetId = 'glacier' | 'titanium' | 'amber' | 'sage';
-export type WallpaperPresetId = 'alpine' | 'obsidian' | 'slate';
+export type AccentPresetId = 'glacier' | 'titanium' | 'amber' | 'sage' | 'custom';
+export type WallpaperPresetId = 'theme' | 'alpine' | 'obsidian' | 'slate';
+export type ClockFormat = '24h' | '12h';
+export type ThemeSurfaceMode = 'dark' | 'light';
+
+export interface ThemeTokens {
+  accent: string;
+  surface: string;
+  background: string;
+  surfaceMode: ThemeSurfaceMode;
+  borderRadius: number; // 6 to 24 px
+  borderIntensity: number; // 0 to 100 %
+}
+
+export interface ThemePreset {
+  id: string;
+  name: string;
+  wallpaper: WallpaperPresetId;
+  glassOpacity: number;
+  glassBlur: number;
+  tokens: ThemeTokens;
+  builtin?: boolean;
+}
 
 export interface AppearanceConfig {
   accent: AccentPresetId;
-  glassOpacity: number; // 0.25 to 0.85
+  themeId: string;
+  theme: ThemeTokens;
+  savedThemes: ThemePreset[];
+  clockFormat: ClockFormat;
+  glassOpacity: number; // 0.25 to 0.90
   glassBlur: number; // 8 to 36 px
   widgetScale: number; // 0.85 to 1.15
   snapToGrid: boolean;

@@ -59,7 +59,7 @@ export const Sparkline: React.FC<SparklineProps> = ({
       </defs>
 
       {showGuideLines && (
-        <g stroke="rgba(255,255,255,0.06)" strokeWidth="1">
+        <g stroke="var(--track-subtle)" strokeWidth="1">
           <line x1={0} y1={padY} x2={width} y2={padY} strokeDasharray="3 4" />
           <line x1={0} y1={height / 2} x2={width} y2={height / 2} strokeDasharray="3 4" />
           <line x1={0} y1={height - padY} x2={width} y2={height - padY} />
