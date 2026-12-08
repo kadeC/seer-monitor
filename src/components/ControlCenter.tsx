@@ -1049,7 +1049,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                   </div>
                 </div>
                 <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Seer Monitor v0.2.0
+                  Seer Monitor v0.2.1
                 </span>
               </div>
 

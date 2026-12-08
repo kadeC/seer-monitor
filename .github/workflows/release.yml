@@ -68,7 +68,8 @@ jobs:
           UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           if [ -n "$UPDATER_KEY" ]; then
-            echo 'extra_args=--config {"bundle":{"createUpdaterArtifacts":true}}' >> "$GITHUB_OUTPUT"
+            printf '{"bundle":{"createUpdaterArtifacts":true}}\n' > src-tauri/tauri.updater.json
+            echo 'extra_args=--config src-tauri/tauri.updater.json' >> "$GITHUB_OUTPUT"
           else
             echo 'extra_args=' >> "$GITHUB_OUTPUT"
           fi
@@ -138,4 +139,5 @@ jobs:
             Includes native System Tray integration, Launch at Login (`--minimized`), and built-in auto-updates.
           releaseDraft: false
           prerelease: false
+          includeUpdaterJson: true
           args: ${{ matrix.args }} ${{ steps.updater_cfg.outputs.extra_args }}
