@@ -239,7 +239,15 @@ fn setup_system_tray(app: &tauri::App, cooling_arc: Arc<Mutex<CoolingConfig>>) -
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let collector = Arc::new(Mutex::new(TelemetryCollector::new()));
+    // Windows hardware discovery can initialize multithreaded COM. Keep it
+    // off the UI thread, which needs single-threaded OLE for drag and drop.
+    #[cfg(windows)]
+    let initial = std::thread::spawn(TelemetryCollector::new)
+        .join()
+        .expect("telemetry initialization failed");
+    #[cfg(not(windows))]
+    let initial = TelemetryCollector::new();
+    let collector = Arc::new(Mutex::new(initial));
     let controller: Arc<dyn HardwareController> = Arc::new(VirtualBridgeController);
     let cooling = Arc::new(Mutex::new(CoolingConfig::default()));
     let lighting = Arc::new(Mutex::new(LightingConfig::default()));

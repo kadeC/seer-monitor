@@ -650,6 +650,25 @@ body,
 }
 
 /* Precision Slim Progress Bars */
+.disk-list {
+  display: grid;
+  gap: 6px;
+  max-height: 84px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  cursor: auto;
+  line-height: 15px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.disk-label {
+  color: var(--text-secondary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-right: 8px;
+}
+
 .slim-bar-row {
   display: flex;
   flex-direction: column;

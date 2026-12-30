@@ -120,7 +120,7 @@ impl TelemetryCollector {
         self.sys.refresh_memory();
         self.sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
         self.components.refresh(false);
-        self.disks.refresh(false);
+        self.disks.refresh(true);
         self.networks.refresh(false);
 
         let now_ms = std::time::SystemTime::now()
@@ -241,8 +241,19 @@ impl TelemetryCollector {
                     usage_pct,
                 })
             })
-            .take(4)
             .collect();
+
+        // Windows enumerates volumes in discovery order, not drive-letter order.
+        #[cfg(windows)]
+        let disks = {
+            let mut disks = disks;
+            let system_drive = std::env::var("SystemDrive").unwrap_or_default();
+            disks.sort_by_key(|disk| {
+                let mount = disk.mount_point.trim_end_matches('\\');
+                (!mount.eq_ignore_ascii_case(&system_drive), mount.to_ascii_lowercase())
+            });
+            disks
+        };
 
         // Top processes by CPU
         let mut procs: Vec<ProcessMetric> = self

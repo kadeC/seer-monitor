@@ -199,27 +199,29 @@ export const HudWidgetBody: React.FC<WidgetContentProps> = ({
             </div>
           </div>
 
-          {telemetry.disks.slice(0, 2).map((disk) => (
-            <div key={disk.mountPoint} className="slim-bar-row">
-              <div className="slim-bar-head">
-                <span style={{ color: 'var(--text-secondary)', fontSize: 11.5 }}>
-                  {disk.mountPoint} <span style={{ color: 'var(--text-muted)' }}>· {disk.name}</span>
-                </span>
-                <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                  {disk.usagePct.toFixed(0)}%
-                </span>
+          <div className="disk-list" role="region" aria-label="Storage drives" tabIndex={0} onPointerDown={(e) => e.stopPropagation()}>
+            {telemetry.disks.map((disk) => (
+              <div key={disk.mountPoint} className="slim-bar-row">
+                <div className="slim-bar-head">
+                  <span className="disk-label" title={disk.mountPoint + (disk.name ? " · " + disk.name : "")}>
+                    {disk.mountPoint} {disk.name && <span style={{ color: 'var(--text-muted)' }}>· {disk.name}</span>}
+                  </span>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                    {disk.usagePct.toFixed(0)}%
+                  </span>
+                </div>
+                <div className="slim-bar-track">
+                  <div
+                    className="slim-bar-fill"
+                    style={{
+                      width: `${Math.min(100, disk.usagePct)}%`,
+                      background: disk.usagePct > 85 ? 'var(--thermal-warm)' : 'rgba(226, 232, 240, 0.72)',
+                    }}
+                  />
+                </div>
               </div>
-              <div className="slim-bar-track">
-                <div
-                  className="slim-bar-fill"
-                  style={{
-                    width: `${Math.min(100, disk.usagePct)}%`,
-                    background: disk.usagePct > 85 ? 'var(--thermal-warm)' : 'rgba(226, 232, 240, 0.72)',
-                  }}
-                />
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       );
 
