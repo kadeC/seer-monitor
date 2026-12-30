@@ -1,9 +1,15 @@
 import type {
+  AffinityTarget,
   CoolingConfig,
   CoolingPresetId,
+  CoreTelemetry,
   CurvePoint,
+  EnforceResult,
   LightingConfig,
+  ProcessAffinityInfo,
+  RyzenTelemetry,
   TelemetrySnapshot,
+  X3dOptimizerConfig,
 } from '../types/telemetry';
 
 declare global {
@@ -135,11 +141,96 @@ class TelemetrySimulator {
     this.netDown = Math.max(24, this.netDown + (targetDown - this.netDown) * 0.42);
     this.netUp = Math.max(12, this.netUp + (targetUp - this.netUp) * 0.42);
 
-    const cpuCores = Array.from({ length: 12 }, (_, idx) => {
-      const wave = Math.sin(this.tick * 0.45 + idx * 0.8) * 16;
-      const bias = idx < 4 ? 8 : -5;
-      return round1(clamp(this.cpuUsage + wave + bias + (Math.random() - 0.5) * 10, 2, 100));
+    const cpuCores = Array.from({ length: 16 }, (_, idx) => {
+      const wave = Math.sin(this.tick * 0.45 + idx * 0.72) * 18;
+      const bias = idx < 8 ? 10 : -8;
+      return round1(clamp(this.cpuUsage + wave + bias + (Math.random() - 0.5) * 9, 1.5, 100));
     });
+
+    const cores: CoreTelemetry[] = cpuCores.map((usagePct, coreIndex) => {
+      const ccd = coreIndex < 8 ? 0 : 1;
+      const ord = coreIndex % 8;
+      const isVcacheCcd = ccd === 0;
+      const rank = ord === 0 ? 1 : ord === 1 ? 2 : 3;
+      const state: CoreTelemetry['state'] =
+        usagePct < 4 ? 'sleep' : usagePct < 16 ? 'idle' : usagePct > 55 ? 'boost' : 'active';
+      const maxBoost = isVcacheCcd ? 5350 : 5700;
+      const freqMhz = Math.round(
+        state === 'sleep'
+          ? 2400 + (coreIndex % 3) * 80
+          : 3450 + Math.pow(usagePct / 100, 0.58) * (maxBoost - 3450)
+      );
+      const baseTemp = isVcacheCcd ? this.cpuTemp + 1.4 : this.cpuTemp - 2.6;
+      const tempC = round1(clamp(baseTemp + (usagePct - this.cpuUsage) * 0.16, 28, 92));
+      const voltageV =
+        Math.round(
+          (state === 'sleep'
+            ? 0.79
+            : state === 'boost'
+              ? (isVcacheCcd ? 1.19 : 1.28) + (usagePct / 100) * 0.08
+              : 1.04 + (usagePct / 100) * 0.15) * 1000
+        ) / 1000;
+
+      return {
+        coreIndex,
+        ccd,
+        isVcacheCcd,
+        isPreferred: rank <= 2 || isVcacheCcd,
+        rank,
+        usagePct,
+        freqMhz,
+        tempC,
+        voltageV,
+        state,
+        logicalIds: [coreIndex * 2, coreIndex * 2 + 1],
+      };
+    });
+
+    const ccd0Cores = cores.filter((c) => c.ccd === 0);
+    const ccd1Cores = cores.filter((c) => c.ccd === 1);
+    const ccd0Temp = round1(ccd0Cores.reduce((s, c) => s + c.tempC, 0) / ccd0Cores.length);
+    const ccd1Temp = round1(ccd1Cores.reduce((s, c) => s + c.tempC, 0) / ccd1Cores.length);
+    const peakSpeedMhz = Math.max(...cores.map((c) => c.freqMhz));
+    const avgEffectiveMhz = Math.round(cores.reduce((s, c) => s + c.freqMhz, 0) / cores.length);
+    const cpuPowerW = round1(28 + this.cpuUsage * 1.42);
+    const coreVoltageV = Math.max(...cores.map((c) => c.voltageV));
+    const tdcA = round1(clamp((cpuPowerW / Math.max(0.9, coreVoltageV)) * 0.72, 12, 120));
+    const edcA = round1(clamp(tdcA * (1.3 + (this.cpuUsage / 100) * 0.22), 20, 180));
+
+    const ryzen: RyzenTelemetry = {
+      cpuBrand: 'AMD Ryzen 9 9950X3D · 16-Core',
+      isAmdRyzen: true,
+      isX3d: true,
+      isDualCcdX3d: true,
+      physicalCores: 16,
+      logicalThreads: 32,
+      ccdCount: 2,
+      vcacheCcd: 0,
+      freqCcd: 1,
+      vcacheLogicalIds: Array.from({ length: 16 }, (_, i) => i),
+      freqLogicalIds: Array.from({ length: 16 }, (_, i) => i + 16),
+      preferredLogicalIds: Array.from({ length: 16 }, (_, i) => i),
+      peakSpeedMhz,
+      avgEffectiveMhz,
+      tctlTempC: round1(this.cpuTemp),
+      tdieTempC: round1((ccd0Temp + ccd1Temp) / 2),
+      ccdTempsC: [ccd0Temp, ccd1Temp],
+      thermalLimitC: 95,
+      pptW: cpuPowerW,
+      pptLimitW: 200,
+      tdcA,
+      tdcLimitA: 120,
+      edcA,
+      edcLimitA: 180,
+      coreVoltageV,
+      socVoltageV: 1.195,
+      fclkMhz: 2000,
+      uclkMhz: 3000,
+      mclkMhz: 3000,
+      l3CacheMb: 128,
+      affinitySupported: true,
+      cores,
+    };
 
     const pumpDuty = cooling.pumpMode === 'quiet' ? 65 : cooling.pumpMode === 'extreme' ? 95 : 80;
     const memTotalGb = 64.0;
@@ -152,11 +243,11 @@ class TelemetrySimulator {
       osName: 'Windows 11 Pro · 24H2',
       uptimeSecs: 14820 + this.tick,
 
-      cpuBrand: 'AMD Ryzen 9 9950X · 16-Core',
+      cpuBrand: ryzen.cpuBrand,
       cpuUsagePct: round1(this.cpuUsage),
-      cpuFreqGhz: round1(3.8 + (this.cpuUsage / 100) * 1.85),
+      cpuFreqGhz: Math.round((avgEffectiveMhz / 1000) * 100) / 100,
       cpuTempC: round1(this.cpuTemp),
-      cpuPowerW: round1(28 + this.cpuUsage * 1.42),
+      cpuPowerW,
       cpuCores,
 
       gpuName: 'NVIDIA GeForce RTX 4090',
@@ -266,17 +357,125 @@ class TelemetrySimulator {
       ],
 
       topProcesses: [
-        { pid: 4128, name: this.stressBurst > 0 ? 'Blender Cycles Render' : 'UnrealEditor.exe', cpuPct: round1(this.cpuUsage * 0.42), memoryMb: 6420 },
-        { pid: 9012, name: 'Code - Insiders', cpuPct: round1(this.cpuUsage * 0.16), memoryMb: 2840 },
-        { pid: 2210, name: 'OBS Studio (NVENC)', cpuPct: round1(this.cpuUsage * 0.11), memoryMb: 1180 },
-        { pid: 1804, name: 'Arc Browser', cpuPct: round1(this.cpuUsage * 0.09), memoryMb: 3410 },
-        { pid: 660, name: 'Seer Monitor', cpuPct: 0.4, memoryMb: 42 },
+        { pid: 4128, name: this.stressBurst > 0 ? 'Cyberpunk2077.exe' : 'cs2.exe', cpuPct: round1(this.cpuUsage * 0.42), memoryMb: 6420 },
+        { pid: 9012, name: 'Code.exe', cpuPct: round1(this.cpuUsage * 0.16), memoryMb: 2840 },
+        { pid: 2210, name: 'obs64.exe', cpuPct: round1(this.cpuUsage * 0.11), memoryMb: 1180 },
+        { pid: 1804, name: 'chrome.exe', cpuPct: round1(this.cpuUsage * 0.09), memoryMb: 3410 },
+        { pid: 1420, name: 'Discord.exe', cpuPct: 2.1, memoryMb: 620 },
+        { pid: 660, name: 'seer-monitor.exe', cpuPct: 0.4, memoryMb: 42 },
       ],
+      ryzen,
     };
   }
 }
 
 export const simulator = new TelemetrySimulator();
+
+// Browser preview simulated affinity map
+const simProcessAffinity = new Map<number, AffinityTarget>([
+  [4128, 'vcache_ccd'],
+  [2210, 'freq_ccd'],
+  [1804, 'freq_ccd'],
+  [1420, 'freq_ccd'],
+]);
+
+export async function invokeListRunningProcesses(
+  fallbackProcesses?: { pid: number; name: string; cpuPct: number; memoryMb: number }[]
+): Promise<ProcessAffinityInfo[]> {
+  if (isTauriRuntime()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return await invoke<ProcessAffinityInfo[]>('list_running_processes');
+    } catch (err) {
+      console.warn('Tauri list_running_processes failed:', err);
+    }
+  }
+  const source = fallbackProcesses ?? [
+    { pid: 4128, name: 'cs2.exe', cpuPct: 18.4, memoryMb: 6420 },
+    { pid: 9012, name: 'Code.exe', cpuPct: 5.2, memoryMb: 2840 },
+    { pid: 2210, name: 'obs64.exe', cpuPct: 4.1, memoryMb: 1180 },
+    { pid: 1804, name: 'chrome.exe', cpuPct: 3.6, memoryMb: 3410 },
+    { pid: 1420, name: 'Discord.exe', cpuPct: 1.8, memoryMb: 620 },
+    { pid: 660, name: 'seer-monitor.exe', cpuPct: 0.4, memoryMb: 42 },
+  ];
+  return source.map((p) => ({
+    ...p,
+    affinityMask: null,
+    assignedProfile: simProcessAffinity.get(p.pid) ?? 'all_cores',
+  }));
+}
+
+export async function invokeSetProcessAffinity(
+  pid: number,
+  target: AffinityTarget,
+  customLogicalIds?: number[]
+): Promise<{ ok: boolean; error?: string }> {
+  if (isTauriRuntime()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('set_process_affinity', {
+        pid,
+        target,
+        customLogicalIds: customLogicalIds ?? null,
+      });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  simProcessAffinity.set(pid, target);
+  return { ok: true };
+}
+
+export async function invokeResetProcessAffinity(
+  pid: number
+): Promise<{ ok: boolean; error?: string }> {
+  if (isTauriRuntime()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('reset_process_affinity', { pid });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  simProcessAffinity.set(pid, 'all_cores');
+  return { ok: true };
+}
+
+export async function invokeUpdateX3dOptimizer(
+  config: X3dOptimizerConfig
+): Promise<EnforceResult> {
+  if (isTauriRuntime()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return await invoke<EnforceResult>('update_x3d_optimizer_config', { config });
+    } catch (err) {
+      return {
+        appliedCount: 0,
+        matchedCount: 0,
+        errors: [err instanceof Error ? err.message : String(err)],
+      };
+    }
+  }
+  return { appliedCount: 0, matchedCount: 0, errors: [] };
+}
+
+export async function invokeApplyX3dRulesNow(): Promise<EnforceResult> {
+  if (isTauriRuntime()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return await invoke<EnforceResult>('apply_x3d_rules_now');
+    } catch (err) {
+      return {
+        appliedCount: 0,
+        matchedCount: 0,
+        errors: [err instanceof Error ? err.message : String(err)],
+      };
+    }
+  }
+  return { appliedCount: 0, matchedCount: 0, errors: [] };
+}
 
 export async function invokeUpdateCooling(config: CoolingConfig): Promise<void> {
   if (!isTauriRuntime()) return;

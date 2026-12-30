@@ -1,4 +1,5 @@
 mod hardware;
+mod ryzen;
 mod telemetry;
 
 use std::sync::{
@@ -14,6 +15,7 @@ use tauri::{
 use hardware::{
     preset_curve, CoolingConfig, HardwareController, LightingConfig, VirtualBridgeController,
 };
+use ryzen::{set_pid_affinity, EnforceResult, ProcessAffinityInfo, X3dOptimizerConfig};
 use telemetry::{TelemetryCollector, TelemetrySnapshot};
 
 pub struct AppState {
@@ -21,6 +23,7 @@ pub struct AppState {
     controller: Arc<dyn HardwareController>,
     cooling: Arc<Mutex<CoolingConfig>>,
     lighting: Arc<Mutex<LightingConfig>>,
+    x3d_optimizer: Arc<Mutex<X3dOptimizerConfig>>,
     minimize_to_tray: Arc<AtomicBool>,
 }
 
@@ -237,6 +240,74 @@ fn setup_system_tray(app: &tauri::App, cooling_arc: Arc<Mutex<CoolingConfig>>) -
     Ok(())
 }
 
+#[tauri::command]
+fn list_running_processes(state: State<'_, AppState>) -> Result<Vec<ProcessAffinityInfo>, String> {
+    let mut collector = state.collector.lock().map_err(|e| e.to_string())?;
+    Ok(collector.list_processes_with_affinity())
+}
+
+#[tauri::command]
+fn set_process_affinity(
+    pid: u32,
+    target: String,
+    custom_logical_ids: Option<Vec<usize>>,
+    state: State<'_, AppState>,
+) -> Result<u64, String> {
+    let collector = state.collector.lock().map_err(|e| e.to_string())?;
+    let ids = collector
+        .topology()
+        .logical_ids_for_target(&target, custom_logical_ids.as_deref());
+    set_pid_affinity(pid, &ids)
+}
+
+#[tauri::command]
+fn reset_process_affinity(pid: u32, state: State<'_, AppState>) -> Result<u64, String> {
+    let collector = state.collector.lock().map_err(|e| e.to_string())?;
+    let ids = collector.topology().logical_ids_for_target("all_cores", None);
+    set_pid_affinity(pid, &ids)
+}
+
+#[tauri::command]
+fn get_x3d_optimizer_config(state: State<'_, AppState>) -> Result<X3dOptimizerConfig, String> {
+    state
+        .x3d_optimizer
+        .lock()
+        .map(|cfg| cfg.clone())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn update_x3d_optimizer_config(
+    config: X3dOptimizerConfig,
+    state: State<'_, AppState>,
+) -> Result<EnforceResult, String> {
+    {
+        let mut guard = state.x3d_optimizer.lock().map_err(|e| e.to_string())?;
+        *guard = config.clone();
+    }
+    if config.auto_enforce {
+        let collector = state.collector.lock().map_err(|e| e.to_string())?;
+        Ok(collector.enforce_x3d_rules(&config))
+    } else {
+        Ok(EnforceResult {
+            applied_count: 0,
+            matched_count: 0,
+            errors: Vec::new(),
+        })
+    }
+}
+
+#[tauri::command]
+fn apply_x3d_rules_now(state: State<'_, AppState>) -> Result<EnforceResult, String> {
+    let cfg = state
+        .x3d_optimizer
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
+    let collector = state.collector.lock().map_err(|e| e.to_string())?;
+    Ok(collector.enforce_x3d_rules(&cfg))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Windows hardware discovery can initialize multithreaded COM. Keep it
@@ -251,6 +322,7 @@ pub fn run() {
     let controller: Arc<dyn HardwareController> = Arc::new(VirtualBridgeController);
     let cooling = Arc::new(Mutex::new(CoolingConfig::default()));
     let lighting = Arc::new(Mutex::new(LightingConfig::default()));
+    let x3d_optimizer = Arc::new(Mutex::new(X3dOptimizerConfig::default()));
     let minimize_to_tray = Arc::new(AtomicBool::new(true));
 
     let state = AppState {
@@ -258,6 +330,7 @@ pub fn run() {
         controller: Arc::clone(&controller),
         cooling: Arc::clone(&cooling),
         lighting: Arc::clone(&lighting),
+        x3d_optimizer: Arc::clone(&x3d_optimizer),
         minimize_to_tray: Arc::clone(&minimize_to_tray),
     };
 
@@ -304,14 +377,24 @@ pub fn run() {
             let collector_bg = Arc::clone(&collector);
             let controller_bg = Arc::clone(&controller);
             let cooling_bg = Arc::clone(&cooling);
+            let x3d_bg = Arc::clone(&x3d_optimizer);
 
             tauri::async_runtime::spawn(async move {
                 let mut interval = tokio::time::interval(std::time::Duration::from_millis(1000));
+                let mut tick_count: u64 = 0;
                 loop {
                     interval.tick().await;
+                    tick_count = tick_count.wrapping_add(1);
                     let cooling_snap = cooling_bg.lock().map(|c| c.clone()).unwrap_or_default();
+                    let x3d_snap = x3d_bg.lock().map(|x| x.clone()).unwrap_or_default();
                     if let Ok(mut col) = collector_bg.lock() {
                         let snap = col.sample(controller_bg.as_ref(), &cooling_snap);
+                        if x3d_snap.auto_enforce && tick_count % 2 == 0 {
+                            let res = col.enforce_x3d_rules(&x3d_snap);
+                            if res.applied_count > 0 {
+                                let _ = handle.emit("x3d-rules-applied", res);
+                            }
+                        }
                         let _ = handle.emit("telemetry-update", snap);
                     }
                 }
@@ -330,6 +413,12 @@ pub fn run() {
             spawn_hud_widget,
             close_hud_widget,
             set_widget_clickthrough,
+            list_running_processes,
+            set_process_affinity,
+            reset_process_affinity,
+            get_x3d_optimizer_config,
+            update_x3d_optimizer_config,
+            apply_x3d_rules_now,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Seer Monitor");

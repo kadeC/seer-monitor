@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 use sysinfo::{Components, Disks, Networks, System};
 
 use crate::hardware::{CoolingConfig, FanChannelReading, HardwareController, PeripheralDevice};
+use crate::ryzen::{
+    enforce_optimizer_rules, list_processes_with_affinity, sample_ryzen_telemetry, CpuTopology,
+    EnforceResult, ProcessAffinityInfo, RyzenTelemetry, X3dOptimizerConfig,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +71,9 @@ pub struct TelemetrySnapshot {
     pub fans: Vec<FanChannelReading>,
     pub devices: Vec<PeripheralDevice>,
     pub top_processes: Vec<ProcessMetric>,
+
+    // Ryzen Master-style per-core & X3D topology telemetry
+    pub ryzen: RyzenTelemetry,
 }
 
 pub struct TelemetryCollector {
@@ -74,6 +81,7 @@ pub struct TelemetryCollector {
     components: Components,
     disks: Disks,
     networks: Networks,
+    topology: CpuTopology,
     last_rx: u64,
     last_tx: u64,
 }
@@ -85,6 +93,7 @@ impl TelemetryCollector {
         let components = Components::new_with_refreshed_list();
         let disks = Disks::new_with_refreshed_list();
         let networks = Networks::new_with_refreshed_list();
+        let topology = CpuTopology::detect(&sys);
 
         let (rx, tx) = Self::sum_net_bytes(&networks);
 
@@ -93,9 +102,24 @@ impl TelemetryCollector {
             components,
             disks,
             networks,
+            topology,
             last_rx: rx,
             last_tx: tx,
         }
+    }
+
+    pub fn topology(&self) -> &CpuTopology {
+        &self.topology
+    }
+
+    pub fn list_processes_with_affinity(&mut self) -> Vec<ProcessAffinityInfo> {
+        self.sys
+            .refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        list_processes_with_affinity(&self.sys, &self.topology)
+    }
+
+    pub fn enforce_x3d_rules(&self, cfg: &X3dOptimizerConfig) -> EnforceResult {
+        enforce_optimizer_rules(&self.sys, &self.topology, cfg)
     }
 
     fn sum_net_bytes(networks: &Networks) -> (u64, u64) {
@@ -272,6 +296,19 @@ impl TelemetryCollector {
 
         let fans = controller.compute_fans(cpu_temp_c, gpu_temp_c, cooling_cfg);
         let devices = controller.list_devices(cpu_temp_c);
+        let ryzen = sample_ryzen_telemetry(
+            &self.topology,
+            cpus,
+            &self.components,
+            cpu_temp_c,
+            cpu_power_w,
+            cpu_usage_pct,
+        );
+        let effective_cpu_freq_ghz = if cpu_freq_ghz > 0.05 {
+            cpu_freq_ghz
+        } else {
+            ((ryzen.avg_effective_mhz as f32 / 1000.0) * 100.0).round() / 100.0
+        };
 
         TelemetrySnapshot {
             timestamp_ms: now_ms,
@@ -281,7 +318,7 @@ impl TelemetryCollector {
             uptime_secs: System::uptime(),
             cpu_brand,
             cpu_usage_pct: (cpu_usage_pct * 10.0).round() / 10.0,
-            cpu_freq_ghz,
+            cpu_freq_ghz: effective_cpu_freq_ghz,
             cpu_temp_c: (cpu_temp_c * 10.0).round() / 10.0,
             cpu_power_w: (cpu_power_w * 10.0).round() / 10.0,
             cpu_cores,
@@ -304,6 +341,7 @@ impl TelemetryCollector {
             fans,
             devices,
             top_processes: procs,
+            ryzen,
         }
     }
 }

@@ -113,21 +113,40 @@ export const HudWidgetBody: React.FC<WidgetContentProps> = ({
                   <span className="kv-val">{telemetry.cpuFreqGhz.toFixed(2)} GHz</span>
                 </div>
                 <div className="kv-item">
-                  <span className="kv-label">Threads</span>
-                  <span className="kv-val">{telemetry.cpuCores.length} active</span>
+                  <span className="kv-label">Cores</span>
+                  <span className="kv-val">
+                    {telemetry.ryzen
+                      ? `${telemetry.ryzen.physicalCores}C / ${telemetry.ryzen.logicalThreads}T`
+                      : `${telemetry.cpuCores.length} active`}
+                  </span>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="core-bars" aria-label="Per-core utilization">
-            {telemetry.cpuCores.slice(0, 12).map((coreLoad, i) => (
-              <div key={i} className="core-bar-track" title={`Core ${i + 1}: ${coreLoad.toFixed(0)}%`}>
+          <div
+            className="core-bars"
+            style={{
+              gridTemplateColumns: `repeat(${Math.min(16, Math.max(4, telemetry.ryzen?.cores.length || telemetry.cpuCores.length))}, 1fr)`,
+            }}
+            aria-label="Per-core utilization and temperature"
+          >
+            {(telemetry.ryzen?.cores ?? []).slice(0, 16).map((core) => (
+              <div
+                key={core.coreIndex}
+                className="core-bar-track"
+                title={`C${String(core.coreIndex).padStart(2, '0')}${core.rank === 1 ? ' ★' : ''}${core.isVcacheCcd ? ' (CCD0 V-Cache)' : ` (CCD${core.ccd})`}: ${core.usagePct.toFixed(0)}% · ${(core.freqMhz / 1000).toFixed(2)} GHz · ${core.tempC.toFixed(0)}°C`}
+              >
                 <div
                   className="core-bar-fill"
                   style={{
-                    height: `${Math.max(8, Math.min(100, coreLoad))}%`,
-                    background: coreLoad > 85 ? 'var(--thermal-warm)' : 'var(--accent)',
+                    height: `${Math.max(8, Math.min(100, core.usagePct))}%`,
+                    background:
+                      core.tempC >= 78
+                        ? 'var(--thermal-hot)'
+                        : core.usagePct > 85
+                          ? 'var(--thermal-warm)'
+                          : 'var(--accent)',
                   }}
                 />
               </div>

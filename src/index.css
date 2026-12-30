@@ -1111,6 +1111,234 @@ input[type='range']::-webkit-slider-thumb:hover {
   box-shadow: var(--specular-top);
 }
 
+/* ==========================================================================
+   Ryzen Master Telemetry & X3D Core Affinity Optimizer
+   ========================================================================== */
+
+.ryzen-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid var(--border-subtle);
+}
+
+.ryzen-badge.vcache {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-hairline);
+}
+
+.ryzen-badge.freq {
+  color: var(--thermal-warm);
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.34);
+}
+
+.ryzen-badge.neutral {
+  color: var(--text-secondary);
+  background: var(--surface-tint);
+}
+
+.ryzen-limits-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.core-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+  gap: 10px;
+}
+
+.core-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-tint);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.core-tile.vcache-core {
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border-subtle));
+}
+
+.core-tile.boosting {
+  border-color: var(--accent-hairline);
+  background: var(--surface-tint-hover);
+}
+
+.core-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.core-state-pill {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.core-state-pill.boost {
+  color: var(--accent);
+  border-color: var(--accent-hairline);
+  background: var(--accent-soft);
+}
+
+.core-state-pill.active {
+  color: var(--text-primary);
+  background: var(--surface-tint-hover);
+}
+
+.core-state-pill.sleep {
+  opacity: 0.65;
+}
+
+.core-tile-metrics {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.core-tile-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.ryzen-subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-tint);
+  border: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.ryzen-scroll-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.ryzen-rule-row,
+.ryzen-proc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-tint);
+  border: 1px solid var(--border-subtle);
+}
+
+.ryzen-select {
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-void);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  outline: none;
+  cursor: pointer;
+}
+
+.ryzen-select.compact {
+  padding: 3px 6px;
+  font-size: 10.5px;
+}
+
+.ryzen-profile-pill {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ryzen-profile-pill.vcache_ccd {
+  color: var(--accent);
+  border-color: var(--accent-hairline);
+  background: var(--accent-soft);
+}
+
+.ryzen-profile-pill.freq_ccd {
+  color: var(--thermal-warm);
+  border-color: rgba(251, 191, 36, 0.34);
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.ryzen-profile-pill.preferred_cores,
+.ryzen-profile-pill.custom {
+  color: var(--thermal-cool);
+  border-color: rgba(110, 231, 183, 0.34);
+  background: rgba(110, 231, 183, 0.12);
+}
+
+.ryzen-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  border: 1px solid var(--border-subtle);
+}
+
+.ryzen-status-banner.ok {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-hairline);
+}
+
+.ryzen-status-banner.warn {
+  color: var(--thermal-warm);
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+
 /* Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
@@ -1135,7 +1363,8 @@ input[type='range']::-webkit-slider-thumb:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .cc-grid-asym,
-  .cc-grid-2 {
+  .cc-grid-2,
+  .ryzen-limits-grid {
     grid-template-columns: 1fr;
   }
 }

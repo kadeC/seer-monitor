@@ -8,12 +8,14 @@ import type {
   TelemetrySnapshot,
   WidgetId,
   WidgetPlacement,
+  X3dOptimizerConfig,
 } from './types/telemetry';
 import { loadPersistedState, savePersistedState } from './services/storage';
 import { applyThemeToRoot } from './services/themes';
 import {
   invokeUpdateCooling,
   invokeUpdateLighting,
+  invokeUpdateX3dOptimizer,
   isTauriRuntime,
   simulator,
   subscribeTelemetry,
@@ -46,6 +48,7 @@ export function App() {
   const [appearance, setAppearance] = useState<AppearanceConfig>(initial.appearance);
   const [cooling, setCooling] = useState<CoolingConfig>(initial.cooling);
   const [lighting, setLighting] = useState<LightingConfig>(initial.lighting);
+  const [x3dOptimizer, setX3dOptimizer] = useState<X3dOptimizerConfig>(initial.x3dOptimizer);
 
   const coolingRef = useRef(cooling);
   coolingRef.current = cooling;
@@ -72,6 +75,12 @@ export function App() {
     applyThemeToRoot(appearance);
   }, [appearance]);
 
+  // Push persisted X3D optimizer rules to native backend on startup
+  useEffect(() => {
+    if (standaloneWidget) return;
+    void invokeUpdateX3dOptimizer(initial.x3dOptimizer);
+  }, [initial.x3dOptimizer, standaloneWidget]);
+
   // Persist changes locally (skip overwriting main layout from standalone overlays unless appearance changed)
   useEffect(() => {
     if (standaloneWidget) {
@@ -79,8 +88,8 @@ export function App() {
       savePersistedState({ ...current, appearance });
       return;
     }
-    savePersistedState({ widgets, appearance, cooling, lighting });
-  }, [widgets, appearance, cooling, lighting, standaloneWidget]);
+    savePersistedState({ widgets, appearance, cooling, lighting, x3dOptimizer });
+  }, [widgets, appearance, cooling, lighting, x3dOptimizer, standaloneWidget]);
 
   // Broadcast appearance changes to other open Tauri windows (e.g. detached overlays)
   const updateAppearance = (next: AppearanceConfig) => {
@@ -326,11 +335,16 @@ export function App() {
           lighting={lighting}
           widgets={widgets}
           appearance={appearance}
+          x3dOptimizer={x3dOptimizer}
           updateTrigger={updateTrigger}
           onCoolingChange={handleCoolingChange}
           onLightingChange={handleLightingChange}
           onWidgetsChange={setWidgets}
           onAppearanceChange={updateAppearance}
+          onX3dOptimizerChange={(next) => {
+            setX3dOptimizer(next);
+            void invokeUpdateX3dOptimizer(next);
+          }}
         />
       )}
     </div>

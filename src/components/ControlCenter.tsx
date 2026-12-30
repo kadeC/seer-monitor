@@ -30,6 +30,7 @@ import type {
   WallpaperPresetId,
   WidgetId,
   WidgetPlacement,
+  X3dOptimizerConfig,
 } from '../types/telemetry';
 import { DEFAULT_WIDGET_HEIGHTS } from '../services/hudLayout';
 import { DEFAULT_WIDGETS } from '../services/storage';
@@ -52,6 +53,7 @@ import { invokeSpawnHudWidget, isTauriRuntime } from '../services/telemetryBridg
 import { FanCurveEditor } from './FanCurveEditor';
 import { formatSpeed, formatUptime, thermalColor } from './HudWidgets';
 import { RadialGauge } from './RadialGauge';
+import { RyzenCoreStudio } from './RyzenCoreStudio';
 import { Sparkline } from './Sparkline';
 
 interface ControlCenterProps {
@@ -61,15 +63,17 @@ interface ControlCenterProps {
   lighting: LightingConfig;
   widgets: WidgetPlacement[];
   appearance: AppearanceConfig;
+  x3dOptimizer: X3dOptimizerConfig;
   initialTab?: TabId;
   updateTrigger?: number;
   onCoolingChange: (next: CoolingConfig) => void;
   onLightingChange: (next: LightingConfig) => void;
   onWidgetsChange: (next: WidgetPlacement[]) => void;
   onAppearanceChange: (next: AppearanceConfig) => void;
+  onX3dOptimizerChange: (next: X3dOptimizerConfig) => void;
 }
 
-export type TabId = 'overview' | 'cooling' | 'devices' | 'studio';
+export type TabId = 'overview' | 'ryzen' | 'cooling' | 'devices' | 'studio';
 
 const LIGHT_SWATCHES = ['#5ce1e6', '#e2e8f0', '#fbbf24', '#34d399', '#fb7185', '#38bdf8'];
 
@@ -80,12 +84,14 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
   lighting,
   widgets,
   appearance,
+  x3dOptimizer,
   initialTab = 'overview',
   updateTrigger = 0,
   onCoolingChange,
   onLightingChange,
   onWidgetsChange,
   onAppearanceChange,
+  onX3dOptimizerChange,
 }) => {
   const [tab, setTab] = useState<TabId>(initialTab);
   const [autostart, setAutostart] = useState(false);
@@ -197,6 +203,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           {(
             [
               ['overview', 'Telemetry', Activity],
+              ['ryzen', 'Ryzen & X3D', Cpu],
               ['cooling', 'Cooling & Curves', Wind],
               ['devices', 'Lighting & Devices', Sparkles],
               ['studio', 'HUD Studio', LayoutGrid],
@@ -240,6 +247,14 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
       {/* Main Content Stage */}
       <main className="cc-main">
+        {tab === 'ryzen' && (
+          <RyzenCoreStudio
+            telemetry={telemetry}
+            x3dOptimizer={x3dOptimizer}
+            onX3dOptimizerChange={onX3dOptimizerChange}
+          />
+        )}
+
         {tab === 'overview' && (
           <>
             <header className="cc-section-head">
@@ -1052,7 +1067,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                   </div>
                 </div>
                 <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Seer Monitor v0.2.2
+                  Seer Monitor v0.3.0
                 </span>
               </div>
 

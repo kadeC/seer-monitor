@@ -3,6 +3,7 @@ import type {
   CoolingConfig,
   LightingConfig,
   WidgetPlacement,
+  X3dOptimizerConfig,
 } from '../types/telemetry';
 import { DEFAULT_THEME_TOKENS, LEGACY_ACCENT_HEX } from './themes';
 import { PRESET_CURVES } from './telemetryBridge';
@@ -14,7 +15,13 @@ export interface PersistedState {
   appearance: AppearanceConfig;
   cooling: CoolingConfig;
   lighting: LightingConfig;
+  x3dOptimizer: X3dOptimizerConfig;
 }
+
+export const DEFAULT_X3D_OPTIMIZER: X3dOptimizerConfig = {
+  autoEnforce: false,
+  rules: [],
+};
 
 export const DEFAULT_WIDGETS: WidgetPlacement[] = [
   { id: 'clock', title: 'Chronometer & Uptime', visible: true, x: 116, y: 127, width: 320 },
@@ -85,6 +92,16 @@ function hydrateAppearance(raw?: Partial<AppearanceConfig>): AppearanceConfig {
   };
 }
 
+function hydrateX3dOptimizer(raw?: Partial<X3dOptimizerConfig>): X3dOptimizerConfig {
+  if (!raw) {
+    return { ...DEFAULT_X3D_OPTIMIZER, rules: [] };
+  }
+  return {
+    autoEnforce: Boolean(raw.autoEnforce),
+    rules: Array.isArray(raw.rules) ? raw.rules : [],
+  };
+}
+
 export function loadPersistedState(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -94,6 +111,7 @@ export function loadPersistedState(): PersistedState {
         appearance: hydrateAppearance(),
         cooling: DEFAULT_COOLING,
         lighting: DEFAULT_LIGHTING,
+        x3dOptimizer: hydrateX3dOptimizer(),
       };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
@@ -105,6 +123,7 @@ export function loadPersistedState(): PersistedState {
       appearance: hydrateAppearance(parsed.appearance),
       cooling: { ...DEFAULT_COOLING, ...(parsed.cooling ?? {}) },
       lighting: { ...DEFAULT_LIGHTING, ...(parsed.lighting ?? {}) },
+      x3dOptimizer: hydrateX3dOptimizer(parsed.x3dOptimizer),
     };
   } catch {
     return {
@@ -112,6 +131,7 @@ export function loadPersistedState(): PersistedState {
       appearance: hydrateAppearance(),
       cooling: DEFAULT_COOLING,
       lighting: DEFAULT_LIGHTING,
+      x3dOptimizer: hydrateX3dOptimizer(),
     };
   }
 }

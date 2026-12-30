@@ -57,6 +57,85 @@ export interface DiskMetric {
   usagePct: number;
 }
 
+export interface CoreTelemetry {
+  coreIndex: number;
+  ccd: number;
+  isVcacheCcd: boolean;
+  isPreferred: boolean;
+  rank: number; // 1 = Gold Star, 2 = Silver Dot, 3 = standard
+  usagePct: number;
+  freqMhz: number;
+  tempC: number;
+  voltageV: number;
+  state: 'boost' | 'active' | 'idle' | 'sleep' | string;
+  logicalIds: number[];
+}
+
+export interface RyzenTelemetry {
+  cpuBrand: string;
+  isAmdRyzen: boolean;
+  isX3d: boolean;
+  isDualCcdX3d: boolean;
+  physicalCores: number;
+  logicalThreads: number;
+  ccdCount: number;
+  vcacheCcd: number | null;
+  freqCcd: number | null;
+  vcacheLogicalIds: number[];
+  freqLogicalIds: number[];
+  preferredLogicalIds: number[];
+  peakSpeedMhz: number;
+  avgEffectiveMhz: number;
+  tctlTempC: number;
+  tdieTempC: number;
+  ccdTempsC: number[];
+  thermalLimitC: number;
+  pptW: number;
+  pptLimitW: number;
+  tdcA: number;
+  tdcLimitA: number;
+  edcA: number;
+  edcLimitA: number;
+  coreVoltageV: number;
+  socVoltageV: number;
+  fclkMhz: number;
+  uclkMhz: number;
+  mclkMhz: number;
+  l3CacheMb: number;
+  affinitySupported: boolean;
+  cores: CoreTelemetry[];
+}
+
+export type AffinityTarget = 'vcache_ccd' | 'freq_ccd' | 'preferred_cores' | 'all_cores' | 'custom';
+
+export interface AppAffinityRule {
+  id: string;
+  processName: string;
+  target: AffinityTarget;
+  customLogicalIds?: number[];
+  enabled: boolean;
+}
+
+export interface X3dOptimizerConfig {
+  autoEnforce: boolean;
+  rules: AppAffinityRule[];
+}
+
+export interface ProcessAffinityInfo {
+  pid: number;
+  name: string;
+  cpuPct: number;
+  memoryMb: number;
+  affinityMask: number | null;
+  assignedProfile: AffinityTarget | 'unknown' | string;
+}
+
+export interface EnforceResult {
+  appliedCount: number;
+  matchedCount: number;
+  errors: string[];
+}
+
 export interface TelemetrySnapshot {
   timestampMs: number;
   source: 'native' | 'simulated';
@@ -93,6 +172,7 @@ export interface TelemetrySnapshot {
   fans: FanChannelReading[];
   devices: PeripheralDevice[];
   topProcesses: ProcessMetric[];
+  ryzen: RyzenTelemetry;
 }
 
 export interface TelemetryHistory {
